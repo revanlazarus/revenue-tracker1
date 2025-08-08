@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ARR & MRR Tracker (Persistent)</title>
+  <style>
+    :root {
+      --bg:#f8fafc; --fg:#0f172a; --muted:#64748b; --card:#ffffff;
+      --border:#e2e8f0; --accent:#0f172a; --accent-2:#111827; --ok:#059669; --warn:#ea580c;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif}
+    header{position:sticky;top:0;background:rgba(255,255,255,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);}
+    .wrap{max-width:1100px;margin:0 auto;padding:16px}
+    h1{font-size:22px;margin:0}
+    .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .btn{border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}
+    .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent-2)}
+    .btn.danger{border-color:#ef4444;color:#ef4444;background:#fff}
+    .btn.small{padding:4px 8px;font-size:12px;border-radius:6px}
+    input, select{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:#fff}
+    table{width:100%;border-collapse:collapse}
+    th, td{padding:10px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}
+    th{background:#f1f5f9;color:#334155}
+    .grid{display:grid;gap:16px}
+    .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:16px}
+    .card .head{padding:14px 16px;border-bottom:1px solid var(--border)}
+    .card .body{padding:14px 16px}
+    .muted{color:var(--muted)}
+    .value{font-size:22px;font-weight:600}
+    .right{display:flex;justify-content:flex-end}
+    .flex-between{display:flex;align-items:center;justify-content:space-between}
+    .nowrap{white-space:nowrap}
+    .mb-4{margin-bottom:16px}
+    .mb-2{margin-bottom:8px}
+    .mt-2{margin-top:8px}
+    .hidden{display:none}
+    .actions{display:flex;gap:8px;justify-content:flex-end}
+    .table-wrap{overflow:auto}
+    .status{font-size:12px}
+    .status.ok{color:var(--ok)}
+    .status.warn{color:var(--warn)}
+    footer{color:#94a3b8;padding:24px 16px}
+    @media (max-width:900px){ .cards{grid-template-columns:1fr} .nowrap{white-space:normal} }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap flex-between">
+      <h1>ARR & MRR Tracker</h1>
+      <div class="row">
+        <label class="muted">As of</label>
+        <input type="date" id="asOf">
+        <span id="saveStatus" class="status">Loading…</span>
+        <button class="btn" id="exportBtn">Export</button>
+        <label class="btn nowrap" for="importFile">Import<input id="importFile" type="file" accept="application/json" class="hidden"></label>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="grid cards mb-4">
+      <div class="card"><div class="body">
+        <div class="muted">Current MRR</div>
+        <div class="value" id="mrrValue">$0</div>
+        <div class="muted" id="activeCount">0 active subs</div>
+      </div></div>
+      <div class="card"><div class="body">
+        <div class="muted">Current ARR</div>
+        <div class="value" id="arrValue">$0</div>
+        <div class="muted">= MRR × 12</div>
+      </div></div>
+      <div class="card"><div class="body">
+        <div class="muted">All‑time Subs</div>
+        <div class="value" id="allTime">0</div>
+        <div class="muted">tracked in this workspace</div>
+      </div></div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="head"><strong>Add Subscription</strong><div class="muted mt-2">Enter company, start date, price, cycle (monthly/annual), and optional end date.</div></div>
+      <div class="body">
+        <form id="addForm" class="grid" style="grid-template-columns:repeat(5,minmax(0,1fr));gap:12px">
+          <input required id="company" placeholder="Company name">
+          <input required id="startDate" type="date">
+          <input required id="price" type="number" step="0.01" min="0" placeholder="Price">
+          <select id="cycle">
+            <option value="monthly">Monthly</option>
+            <option value="annual">Annual (price is per year)</option>
+          </select>
+          <input id="endDate" type="date" placeholder="End date (optional)">
+          <div style="grid-column:1 / -1" class="right"><button class="btn primary" type="submit">Add</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card mb-4">
+      <div class="head flex-between">
+        <strong>Subscriptions</strong>
+        <span class="muted">Click a row to edit</span>
+      </div>
+      <div class="body table-wrap">
+        <table id="subsTable">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Start</th>
+              <th>End</th>
+              <th class="nowrap">Price</th>
+              <th>Cycle</th>
+              <th class="nowrap">MRR</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="subsBody">
+            <tr id="emptyRow"><td colspan="7" class="muted" style="text-align:center;padding:24px">No subscriptions yet. Add your first above.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="grid mb-4" style="grid-template-columns:1fr;gap:16px">
+      <div class="card">
+        <div class="body">
+          <div class="mb-2"><strong>MRR Over Time</strong></div>
+          <div class="muted mb-2">Calculated monthly from earliest start through the selected “As of” month.</div>
+          <div style="height:260px"><canvas id="mrrChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="body">
+          <div class="mb-2"><strong>ARR Over Time</strong></div>
+          <div class="muted mb-2">ARR is MRR × 12, shown over the same monthly timeline.</div>
+          <div style="height:260px"><canvas id="arrChart"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="body">
+        <strong class="mb-2">How this works</strong>
+        <ul class="muted">
+          <li><b>Autosave:</b> Data is stored in your browser’s persistent storage (<abbr title="Origin Private File System">OPFS</abbr>) when possible, with a localStorage fallback.</li>
+          <li><b>Export/Import:</b> Use the buttons up top as a backup or to move devices.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">Built for quick ARR/MRR tracking. ✨</footer>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const storageKey = "arr-mrr-tracker@v1";
+    const currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+    // --- Persistence Layer (OPFS preferred, localStorage fallback) ---
+    let storageMode = "loading";
+    let fileHandle = null; // OPFS file handle
+
+    async function initPersistence() {
+      try {
+        if (navigator.storage && navigator.storage.getDirectory) {
+          const root = await navigator.storage.getDirectory();
+          const appDir = await root.getDirectoryHandle("arr-mrr-tracker", { create: true });
+          fileHandle = await appDir.getFileHandle("subs.json", { create: true });
+          storageMode = "opfs";
+          updateSaveStatus("Autosave on (OPFS)", "ok");
+          return;
+        }
+      } catch (e) {
+        console.warn("OPFS not available", e);
+      }
+      storageMode = "localStorage";
+      updateSaveStatus("Autosave on (localStorage)", "ok");
+    }
+
+    async function loadData() {
+      if (storageMode === "opfs" && fileHandle) {
+        try {
+          const file = await fileHandle.getFile();
+          const text = await file.text();
+          return text ? JSON.parse(text) : [];
+        } catch (e) {
+          console.warn("Failed reading OPFS, falling back to localStorage", e);
+        }
+      }
+      try {
+        const raw = localStorage.getItem(storageKey);
+        return raw ? JSON.parse(raw) : [];
+      } catch { return []; }
+    }
+
+    async function saveData(data) {
+      setSaving();
+      if (storageMode === "opfs" && fileHandle) {
+        try {
+          const writable = await fileHandle.createWritable();
+          await writable.write(JSON.stringify(data, null, 2));
+          await writable.close();
+          setSaved();
+          return;
+        } catch (e) {
+          console.warn("OPFS write failed, falling back to localStorage", e);
+        }
+      }
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(data));
+        setSaved();
+      } catch (e) {
+        updateSaveStatus("Save failed", "warn");
+      }
+    }
+
+    function updateSaveStatus(text, state) {
+      const el = $("#saveStatus");
+      el.textContent = text;
+      el.className = "status " + (state || "");
+    }
+    function setSaving(){ updateSaveStatus("Saving…", ""); }
+    let saveTimer;
+    function setSaved(){
+      updateSaveStatus("Saved", "ok");
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => updateSaveStatus(storageMode === "opfs" ? "Autosave on (OPFS)" : "Autosave on (localStorage)", "ok"), 1500);
+    }
+
+    // --- App State ---
+    let subs = [];
+    const todayISO = () => new Date().toISOString().slice(0,10);
+
+    // Elements
+    const asOfInput = $("#asOf");
+    const addForm = $("#addForm");
+    const subsBody = $("#subsBody");
+    const mrrValue = $("#mrrValue");
+    const arrValue = $("#arrValue");
+    const activeCount = $("#activeCount");
+    const allTime = $("#allTime");
+    const exportBtn = $("#exportBtn");
+    const importFile = $("#importFile");
+    const mrrCtx = $("#mrrChart");
+    const arrCtx = $("#arrChart");
+    let chartMRR, chartARR;
+
+    // Init
+    (async () => {
+      updateSaveStatus("Initializing…", "");
+      await initPersistence();
+      subs = await loadData();
+      asOfInput.value = todayISO();
+      $("#startDate").value = todayISO();
+      render();
+    })();
+
+    // Events
+    asOfInput.addEventListener("change", render);
+    addForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const company = $("#company").value.trim();
+      const startDate = $("#startDate").value;
+      const price = parseFloat($("#price").value);
+      const cycle = $("#cycle").value;
+      const endDate = $("#endDate").value;
+      if (!company || !startDate || isNaN(price)) return;
+
+      const id = (crypto?.randomUUID?.() || String(Date.now() + Math.random()).replace('.',''));
+      subs.push({ id, company, startDate, price, cycle, endDate });
+      subs.sort((a,b) => new Date(a.startDate) - new Date(b.startDate));
+      await saveData(subs);
+      addForm.reset();
+      $("#startDate").value = todayISO();
+      render();
+    });
+
+    exportBtn.addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(subs, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `subscriptions-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    importFile.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!Array.isArray(data)) throw new Error("Invalid file");
+          subs = data;
+          await saveData(subs);
+          render();
+        } catch (err) {
+          alert("Could not import file. Ensure it was exported from this tool.");
+        }
+      };
+      reader.readAsText(file);
+      importFile.value = "";
+    });
+
+    // Helpers
+    function monthlyPrice(price, cycle) {
+      const p = Number(price) || 0;
+      return cycle === "annual" ? p / 12 : p;
+    }
+    function isActiveOn(sub, date) {
+      const d = new Date(date);
+      const start = new Date(sub.startDate);
+      const end = sub.endDate ? new Date(sub.endDate) : null;
+      return start <= d && (!end || end >= d);
+    }
+    function monthStart(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+    function addMonths(d, n) { return new Date(d.getFullYear(), d.getMonth() + n, 1); }
+    function fmtMonth(d) { return d.toLocaleString(undefined, { month: "short", year: "numeric" }); }
+
+    // Rendering
+    function render() {
+      // Metrics
+      const asOf = asOfInput.value || todayISO();
+      const active = subs.filter(s => isActiveOn(s, asOf));
+      const mrr = active.reduce((sum, s) => sum + monthlyPrice(s.price, s.cycle), 0);
+      mrrValue.textContent = currency.format(mrr);
+      arrValue.textContent = currency.format(mrr * 12);
+      activeCount.textContent = `${active.length} active subs`;
+      allTime.textContent = String(subs.length);
+
+      // Table
+      subsBody.innerHTML = "";
+      if (subs.length === 0) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td colspan="7" class="muted" style="text-align:center;padding:24px">No subscriptions yet. Add your first above.</td>`;
+        subsBody.appendChild(tr);
+      } else {
+        subs.forEach(s => subsBody.appendChild(renderRow(s)));
+      }
+
+      // Charts
+      const series = buildSeries(asOf);
+      const arrSeries = series.map(p => ({ label: p.label, arr: Number((p.mrr * 12).toFixed(2)) }));
+      drawChartMRR(series);
+      drawChartARR(arrSeries);
+    }
+
+    function renderRow(s) {
+      const tr = document.createElement("tr");
+      tr.addEventListener("click", () => startEdit(tr, s));
+      const mrr = monthlyPrice(s.price, s.cycle);
+      tr.innerHTML = `
+        <td>${escapeHtml(s.company)}</td>
+        <td>${s.startDate}</td>
+        <td>${s.endDate || "—"}</td>
+        <td class="nowrap" style="text-align:right">${currency.format(s.price)}</td>
+        <td class="nowrap" style="text-transform:capitalize">${s.cycle}</td>
+        <td class="nowrap" style="text-align:right">${currency.format(mrr)}</td>
+        <td class="actions">
+          <button class="btn small danger" onclick="event.stopPropagation(); deleteSub('${s.id}')">Delete</button>
+        </td>
+      `;
+      return tr;
+    }
+
+    function startEdit(tr, s) {
+      const draft = { ...s };
+      tr.innerHTML = `
+        <td><input value="${escapeAttr(draft.company)}"></td>
+        <td><input type="date" value="${draft.startDate}"></td>
+        <td><input type="date" value="${draft.endDate || ""}"></td>
+        <td style="text-align:right"><input type="number" step="0.01" min="0" value="${draft.price}" style="text-align:right;width:120px"></td>
+        <td>
+          <select>
+            <option value="monthly"${draft.cycle==="monthly"?" selected":""}>Monthly</option>
+            <option value="annual"${draft.cycle==="annual"?" selected":""}>Annual</option>
+          </select>
+        </td>
+        <td class="nowrap" style="text-align:right">${currency.format(monthlyPrice(draft.price, draft.cycle))}</td>
+        <td class="actions">
+          <button class="btn small" onclick="event.stopPropagation(); saveEdit('${s.id}', this)">Save</button>
+          <button class="btn small" onclick="event.stopPropagation(); render()">Cancel</button>
+        </td>
+      `;
+    }
+
+    async function saveEdit(id, btn) {
+      const tr = btn.closest("tr");
+      const [companyI, startI, endI, priceI, cycleSel] = tr.querySelectorAll("input, select");
+      const next = {
+        id,
+        company: companyI.value.trim(),
+        startDate: startI.value,
+        endDate: endI.value,
+        price: parseFloat(priceI.value || 0),
+        cycle: cycleSel.value
+      };
+      subs = subs.map(x => x.id === id ? next : x).sort((a,b) => new Date(a.startDate) - new Date(b.startDate));
+      await saveData(subs);
+      render();
+    }
+
+    async function deleteSub(id) {
+      if (!confirm("Delete this subscription?")) return;
+      subs = subs.filter(x => x.id !== id);
+      await saveData(subs);
+      render();
+    }
+
+    function buildSeries(asOf) {
+      if (subs.length === 0) return [];
+      const minStart = subs.reduce((min, s) => (new Date(s.startDate) < min ? new Date(s.startDate) : min), new Date(subs[0].startDate));
+      const latestEnd = subs.reduce((max, s) => {
+        const end = s.endDate ? new Date(s.endDate) : null;
+        return end && end > max ? end : max;
+      }, new Date(asOf));
+      const start = monthStart(minStart);
+      const end = monthStart(latestEnd);
+
+      const out = [];
+      let cursor = new Date(start);
+      while (cursor <= end) {
+        const mrr = subs
+          .filter((s) => isActiveOn(s, cursor))
+          .reduce((sum, s) => sum + monthlyPrice(s.price, s.cycle), 0);
+        out.push({ label: fmtMonth(cursor), mrr: Number(mrr.toFixed(2)) });
+        cursor = addMonths(cursor, 1);
+      }
+      return out;
+    }
+
+    function drawLineChart(ctx, labels, data, label) {
+      return new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label,
+            data,
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: { label: (c) => currency.format(c.parsed.y) }
+            }
+          },
+          scales: {
+            x: { ticks: { maxTicksLimit: 8 } },
+            y: { ticks: { callback: (v) => v>=1000 ? Math.round(v/1000)+'k' : v } }
+          }
+        }
+      });
+    }
+
+    function drawChartMRR(series) {
+      const labels = series.map(p => p.label);
+      const data = series.map(p => p.mrr);
+      if (chartMRR) chartMRR.destroy();
+      chartMRR = drawLineChart(mrrCtx, labels, data, 'MRR');
+    }
+
+    function drawChartARR(series) {
+      const labels = series.map(p => p.label);
+      const data = series.map(p => p.arr);
+      if (chartARR) chartARR.destroy();
+      chartARR = drawLineChart(arrCtx, labels, data, 'ARR');
+    }
+
+    function escapeHtml(s){ return String(s).replace(/[&<>'\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',\"'\":\"&#39;\",'\"':'&quot;'}[c])); }
+    function escapeAttr(s){ return escapeHtml(s).replace(/\"/g,'&quot;'); }
+  </script>
+</body>
+</html>
